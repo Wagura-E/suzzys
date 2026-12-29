@@ -419,6 +419,7 @@
   <!-- Nav -->
   <nav class="nav">
     <button class="nav-btn" onclick="showTab('dashboard')">Dashboard</button>
+    <button class="nav-btn" onclick="showTab('insights')">📊 Insights</button>
     <button class="nav-btn active" onclick="showTab('new-order')">+ New order</button>
     <button class="nav-btn" onclick="showTab('orders')">Orders</button>
     <button class="nav-btn" onclick="showTab('market')">Market</button>
@@ -463,6 +464,29 @@
         <button class="btn btn-sm" onclick="showTab('new-order')">+ New order</button>
       </div>
       <div id="recent-list"><div class="empty-state"><div class="empty-icon">🎂</div>No orders yet — tap "+ New order" to start</div></div>
+    </div>
+  </div>
+
+  <!-- INSIGHTS -->
+  <div id="insights" class="section">
+    <div class="section-header"><div class="section-title">Insights</div></div>
+    <div class="metrics" id="insight-metrics"></div>
+    <div class="card">
+      <div class="card-header"><span class="card-title">💰 Earnings by month</span></div>
+      <div id="insight-months"></div>
+      <div style="font-size:11px;color:var(--text3);margin-top:8px;line-height:1.5;">Revenue is the full order total; received is money actually collected; est. profit = revenue − ingredient/add-on cost − labour (only meaningful on orders where you costed the ingredients).</div>
+    </div>
+    <div class="card">
+      <div class="card-header"><span class="card-title">🧁 Most ordered flavours</span></div>
+      <div id="insight-flavours"></div>
+    </div>
+    <div class="card">
+      <div class="card-header"><span class="card-title">🎨 Most ordered frosting</span></div>
+      <div id="insight-frostings"></div>
+    </div>
+    <div class="card">
+      <div class="card-header"><span class="card-title">👑 Top customers</span></div>
+      <div id="insight-customers"></div>
     </div>
   </div>
 
@@ -520,6 +544,20 @@
           <label class="form-label">Weight</label>
           <input class="form-input" id="o-weight" placeholder="e.g. 1 kg, 2 kg">
         </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Frosting type</label>
+        <input class="form-input" id="o-frosting" list="frosting-options" placeholder="e.g. Buttercream, Whipped cream, Fondant">
+        <datalist id="frosting-options">
+          <option value="Buttercream"></option>
+          <option value="Whipped cream"></option>
+          <option value="Fresh cream"></option>
+          <option value="Cream cheese frosting"></option>
+          <option value="Chocolate ganache"></option>
+          <option value="Ganache"></option>
+          <option value="Fondant"></option>
+          <option value="Royal icing"></option>
+        </datalist>
       </div>
       <div class="form-grid">
         <div class="form-group">
@@ -603,6 +641,12 @@
   <div id="orders" class="section">
     <div class="section-header">
       <div class="section-title">All orders</div>
+      <select id="order-sort" class="form-input" style="width:auto;min-height:36px;padding:6px 10px;font-size:12px;" onchange="setOrderSort(this.value)">
+        <option value="created_desc">Newest added</option>
+        <option value="delivery_asc">Delivery date (soonest)</option>
+        <option value="delivery_desc">Delivery date (latest)</option>
+        <option value="amount_desc">Amount (high → low)</option>
+      </select>
     </div>
     <div class="tab-pills">
       <button class="tab-pill active" onclick="filterOrders('all',this)">All</button>
@@ -2914,8 +2958,7 @@ async function finishBakeryLogin(session){
 function applyRolePermissions(){
  const owner=bakeryRole==='owner';
  ['business-settings-card','user-management-card','account-security-card'].forEach(id=>{const el=document.getElementById(id);if(el)el.style.display=owner?'':'none';});
- const setupNav=[...document.querySelectorAll('.nav-btn')].find(b=>(b.getAttribute('onclick')||'').includes("'setup'"));
- if(setupNav)setupNav.style.display=owner?'':'none';
+ ['setup','insights'].forEach(tab=>{const nav=[...document.querySelectorAll('.nav-btn')].find(b=>(b.getAttribute('onclick')||'').includes("'"+tab+"'"));if(nav)nav.style.display=owner?'':'none';});
  if(owner)loadBakeryUsers();
 }
 async function loadBakeryUsers(){
@@ -2967,6 +3010,7 @@ let editingOrderId = null;
 let ingredients = [];
 let addons = [];
 let currentFilter = 'all';
+let currentSort = 'created_desc';
 
 // ─── Utils ────────────────────────────────────────────────────────────────────
 function kes(n) { return 'KES ' + Math.round(n).toLocaleString(); }
@@ -3292,6 +3336,7 @@ function showTab(tab) {
     if (fn.includes("'" + tab + "'")) b.classList.add('active');
   });
   if (tab === 'dashboard') renderDashboard();
+  if (tab === 'insights') renderInsights();
   if (tab === 'new-order') { renderMarketDatalist(); renderRecipeDropdown(); updateEditUI(); }
   if (tab === 'orders') renderOrders(currentFilter);
   if (tab === 'market') renderMarket();
@@ -3539,6 +3584,7 @@ function getFormData() {
     celebrant: document.getElementById('o-celebrant').value.trim(),
     age: document.getElementById('o-age').value.trim(),
     flavour: document.getElementById('o-flavour').value.trim(),
+    frosting: document.getElementById('o-frosting').value.trim(),
     weight: document.getElementById('o-weight').value.trim(),
     colours: document.getElementById('o-colours').value.trim(),
     theme: document.getElementById('o-theme').value.trim(),
@@ -3602,7 +3648,7 @@ function resetOrderForm() {
   addons = [];
   renderIngredients();
   renderAddons();
-  ['o-customer','o-phone','o-product','o-date','o-celebrant','o-age','o-flavour','o-weight','o-colours','o-theme','o-notes'].forEach(id => {
+  ['o-customer','o-phone','o-product','o-date','o-celebrant','o-age','o-flavour','o-frosting','o-weight','o-colours','o-theme','o-notes'].forEach(id => {
     document.getElementById(id).value = '';
   });
   document.getElementById('o-margin').value = settings.defaultMargin || 30;
@@ -3625,7 +3671,7 @@ function editOrder(id) {
   const fields = {
     'o-customer': o.customer, 'o-phone': o.phone, 'o-product': o.product,
     'o-date': o.delivery_date, 'o-celebrant': o.celebrant, 'o-age': o.age,
-    'o-flavour': o.flavour, 'o-weight': o.weight, 'o-colours': o.colours,
+    'o-flavour': o.flavour, 'o-frosting': o.frosting, 'o-weight': o.weight, 'o-colours': o.colours,
     'o-theme': o.theme, 'o-notes': o.notes
   };
   Object.entries(fields).forEach(([id, val]) => {
@@ -3871,6 +3917,7 @@ function msgConfirm(id) {
   if (o.celebrant)     t += `• *Name:* ${o.celebrant}\n`;
   if (o.age)           t += `• *Age / occasion:* ${o.age}\n`;
   if (o.flavour)       t += `• *Flavour:* ${o.flavour}\n`;
+  if (o.frosting)      t += `• *Frosting:* ${o.frosting}\n`;
   if (o.weight)        t += `• *Weight:* ${o.weight}\n`;
   if (o.colours)       t += `• *Colours:* ${o.colours}\n`;
   if (o.theme)         t += `• *Theme:* ${o.theme}\n`;
@@ -3960,6 +4007,7 @@ function renderOrders(filter) {
   if (filter === 'pending') list = orders.filter(o => amountReceived(o) === 0);
   if (filter === 'deposit') list = orders.filter(o => amountReceived(o) > 0 && amountReceived(o) < (o.total || 0));
   if (filter === 'done')    list = orders.filter(o => amountReceived(o) >= (o.total || 0) && (o.total || 0) > 0);
+  list = sortOrders(list);
   const el = document.getElementById('orders-list');
   if (!list.length) {
     el.innerHTML = '<div class="card"><div class="empty-state"><div class="empty-icon">📋</div>No orders here yet</div></div>';
@@ -4616,6 +4664,104 @@ function linkGroup(i, targetId) {
 }
 
 // ─── Settings ─────────────────────────────────────────────────────────────────
+// --- Order sorting ---
+function setOrderSort(v) { currentSort = v; renderOrders(currentFilter); }
+function sortOrders(list) {
+  const l = [...list];
+  if (currentSort === 'delivery_asc')       l.sort((a, b) => (a.delivery_date || '9999-99-99').localeCompare(b.delivery_date || '9999-99-99'));
+  else if (currentSort === 'delivery_desc') l.sort((a, b) => (b.delivery_date || '').localeCompare(a.delivery_date || ''));
+  else if (currentSort === 'amount_desc')   l.sort((a, b) => (b.total || 0) - (a.total || 0));
+  // 'created_desc' keeps the natural newest-first order
+  return l;
+}
+
+// --- Insights / analytics ---
+const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function monthKeyOf(dateStr) { const d = new Date(dateStr); if (isNaN(d)) return null; return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
+function monthLabelOf(key) { const p = key.split('-'); return MONTHS_SHORT[(+p[1]) - 1] + ' ' + p[0]; }
+function splitTags(s) { return String(s || '').split(',').map(x => x.trim()).filter(Boolean); }
+function topCounts(items) {
+  const map = new Map();
+  items.forEach(s => {
+    const label = String(s || '').trim(); if (!label) return;
+    const key = label.toLowerCase();
+    if (!map.has(key)) map.set(key, { label, count: 0 });
+    map.get(key).count++;
+  });
+  return [...map.values()].sort((a, b) => b.count - a.count);
+}
+function orderIngredientCost(o) {
+  return (o.ingredients || []).reduce((s, i) => s + (i.cost || 0), 0)
+       + (o.addons || []).reduce((s, a) => s + (a.cost || 0), 0);
+}
+function orderProfit(o) { return (o.total || 0) - orderIngredientCost(o) - (o.labour || 0); }
+function barListHTML(rows, emptyMsg) {
+  if (!rows.length) return '<div class="empty-state" style="padding:16px;">' + emptyMsg + '</div>';
+  const max = rows[0].count || 1;
+  return rows.slice(0, 10).map(r => `
+    <div style="margin-bottom:11px;">
+      <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px;">
+        <span>${h(r.label)}</span><span style="color:var(--text3);">${r.count} order${r.count > 1 ? 's' : ''}</span>
+      </div>
+      <div style="background:var(--gray2);border-radius:20px;height:8px;overflow:hidden;">
+        <div style="background:var(--purple);height:100%;width:${Math.max(4, Math.round(r.count / max * 100))}%;"></div>
+      </div>
+    </div>`).join('');
+}
+function renderInsights() {
+  const totalRevenue  = orders.reduce((s, o) => s + (o.total || 0), 0);
+  const totalReceived = orders.reduce((s, o) => s + amountReceived(o), 0);
+  const totalOwed     = orders.reduce((s, o) => s + remainingBalance(o), 0);
+  const mEl = document.getElementById('insight-metrics');
+  if (mEl) mEl.innerHTML =
+    '<div class="metric"><div class="metric-label">All-time revenue</div><div class="metric-val">' + kes(totalRevenue) + '</div><div class="metric-sub">' + orders.length + ' order' + (orders.length === 1 ? '' : 's') + '</div></div>' +
+    '<div class="metric"><div class="metric-label">Received</div><div class="metric-val">' + kes(totalReceived) + '</div><div class="metric-sub">collected</div></div>' +
+    '<div class="metric"><div class="metric-label">Still owed</div><div class="metric-val">' + kes(totalOwed) + '</div><div class="metric-sub">to collect</div></div>' +
+    '<div class="metric"><div class="metric-label">Avg order</div><div class="metric-val">' + kes(orders.length ? Math.round(totalRevenue / orders.length) : 0) + '</div><div class="metric-sub">value</div></div>';
+
+  const byMonth = new Map();
+  orders.forEach(o => {
+    const k = monthKeyOf(o.created_at); if (!k) return;
+    if (!byMonth.has(k)) byMonth.set(k, { count: 0, revenue: 0, received: 0, profit: 0 });
+    const m = byMonth.get(k);
+    m.count++; m.revenue += (o.total || 0); m.received += amountReceived(o); m.profit += orderProfit(o);
+  });
+  const months = [...byMonth.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+  const monthsEl = document.getElementById('insight-months');
+  if (monthsEl) monthsEl.innerHTML = months.length ? months.map(([k, m]) => `
+    <div class="order-row">
+      <div class="order-info">
+        <div class="order-name">${monthLabelOf(k)}</div>
+        <div class="order-desc">${m.count} order${m.count > 1 ? 's' : ''} \u00b7 received ${kes(m.received)} \u00b7 est. profit ${kes(m.profit)}</div>
+      </div>
+      <div class="order-right"><div class="order-amount">${kes(m.revenue)}</div></div>
+    </div>`).join('') : '<div class="empty-state" style="padding:16px;">No orders yet</div>';
+
+  const flavours = [], frostings = [];
+  orders.forEach(o => { splitTags(o.flavour).forEach(f => flavours.push(f)); splitTags(o.frosting).forEach(f => frostings.push(f)); });
+  const fEl = document.getElementById('insight-flavours');
+  if (fEl) fEl.innerHTML = barListHTML(topCounts(flavours), 'No flavours recorded yet \u2014 add a flavour when creating orders.');
+  const frEl = document.getElementById('insight-frostings');
+  if (frEl) frEl.innerHTML = barListHTML(topCounts(frostings), 'No frosting recorded yet \u2014 the new Frosting field will fill this in.');
+
+  const custMap = new Map();
+  orders.forEach(o => {
+    const name = (o.customer || '').trim(); if (!name) return;
+    const key = name.toLowerCase();
+    if (!custMap.has(key)) custMap.set(key, { name, orders: 0, spent: 0 });
+    const c = custMap.get(key); c.orders++; c.spent += (o.total || 0);
+  });
+  const customers = [...custMap.values()].sort((a, b) => b.spent - a.spent).slice(0, 10);
+  const cEl = document.getElementById('insight-customers');
+  if (cEl) cEl.innerHTML = customers.length ? customers.map(c => `
+    <div class="order-row">
+      <div class="order-avatar">${initials(c.name)}</div>
+      <div class="order-info"><div class="order-name">${h(c.name)}</div><div class="order-desc">${c.orders} order${c.orders > 1 ? 's' : ''}</div></div>
+      <div class="order-right"><div class="order-amount">${kes(c.spent)}</div></div>
+    </div>`).join('') : '<div class="empty-state" style="padding:16px;">No customers yet</div>';
+}
+
+// --- Settings ---
 function loadSettingsForm() {
   document.getElementById('biz-name').value = settings.bizName || '';
   document.getElementById('biz-phone').value = settings.bizPhone || '';
